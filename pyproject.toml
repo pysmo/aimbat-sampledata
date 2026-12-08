@@ -23,7 +23,7 @@ fetch = ["obspy>=1.4"]
 package = false
 
 [tool.uv.sources]
-pysmo = { git = "https://github.com/pysmo/pysmo", rev = "225a384226bb014039c9731036014e8d67259fa3" }
+pysmo = { git = "https://github.com/pysmo/pysmo", rev = "75d92bc2e3ad0a01c8ffb43a82e225e6e39ea6fc" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -36,7 +36,7 @@ fetch = [
 [package.metadata]
 requires-dist = [
     { name = "pandas", specifier = ">=2.0" },
-    { name = "pysmo", git = "https://github.com/pysmo/pysmo?rev=225a384226bb014039c9731036014e8d67259fa3" },
+    { name = "pysmo", git = "https://github.com/pysmo/pysmo?rev=75d92bc2e3ad0a01c8ffb43a82e225e6e39ea6fc" },
 ]
 
 [package.metadata.requires-dev]
@@ -1240,8 +1240,8 @@ wheels = [
 
 [[package]]
 name = "pysmo"
-version = "1.0.0.dev283+g225a38422"
-source = { git = "https://github.com/pysmo/pysmo?rev=225a384226bb014039c9731036014e8d67259fa3#225a384226bb014039c9731036014e8d67259fa3" }
+version = "1.0.0.dev315+g75d92bc2e"
+source = { git = "https://github.com/pysmo/pysmo?rev=75d92bc2e3ad0a01c8ffb43a82e225e6e39ea6fc#75d92bc2e3ad0a01c8ffb43a82e225e6e39ea6fc" }
 dependencies = [
     { name = "annotated-types" },
     { name = "attrs" },
