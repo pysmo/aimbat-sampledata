@@ -15,9 +15,9 @@ on the `aimbat_v1` branch.)
 | Label | USGS eventid | Origin time (UTC) | Location | Depth | Mag | Channels | Stations |
 |---|---|---|---|---|---|---|---|
 | `komandorskiye_ostrova` | [us20009x42](https://earthquake.usgs.gov/earthquakes/eventpage/us20009x42) | 2017-07-17T23:34:13.740Z | 54.4434, 168.857 (Commander Islands, Russia) | 10 km | 7.7 | Z | 29 |
-| `fiji_region` | [usc000stdc](https://earthquake.usgs.gov/earthquakes/eventpage/usc000stdc) | 2014-11-01T18:57:22.380Z | -19.6903, -177.7587 (Fiji region) | 434 km | 7.1 | Z, N, E | 38 |
+| `fiji_region` | [usc000stdc](https://earthquake.usgs.gov/earthquakes/eventpage/usc000stdc) | 2014-11-01T18:57:22.380Z | -19.6903, -177.7587 (Fiji region) | 434 km | 7.1 | Z, N, E | 37 |
 | `nepal` | [us20002926](https://earthquake.usgs.gov/earthquakes/eventpage/us20002926) | 2015-04-25T06:11:25.950Z | 28.2305, 84.7314 (Nepal, Gorkha earthquake) | 8.2 km | 7.8 | Z, N, E | 29 |
-| `iraq` | [us2000bmcg](https://earthquake.usgs.gov/earthquakes/eventpage/us2000bmcg) | 2017-11-12T18:18:17.180Z | 34.9110, 45.9588 (Halabja, Iraq) | 19 km | 7.3 | Z, N, E | 36 |
+| `iraq` | [us2000bmcg](https://earthquake.usgs.gov/earthquakes/eventpage/us2000bmcg) | 2017-11-12T18:18:17.180Z | 34.9110, 45.9588 (Halabja, Iraq) | 19 km | 7.3 | Z, N, E | 38 |
 | `solomon_islands` | [usc000phx5](https://earthquake.usgs.gov/earthquakes/eventpage/usc000phx5) | 2014-04-12T20:14:39.300Z | -11.3487, 162.0025 (Kirakira, Solomon Islands) | 22.6 km | 7.6 | Z, N, E | 25 |
 | `central_peru` | [usb000s5x1](https://earthquake.usgs.gov/earthquakes/eventpage/usb000s5x1) | 2014-08-24T23:21:45.520Z | -14.598, -73.5714 (central Peru) | 101 km | 6.8 | Z, N, E | 34 |
 
@@ -133,9 +133,9 @@ locally rather than from a web service.
 All channels of a station share the window. For `komandorskiye_ostrova`
 that is a P-coda cut, as before; for the four events with S it runs from
 before P to the S coda (about 15 min); for `central_peru` it surrounds
-SKS and the S that follows it. The dataset is about 32 MB: 515 files at
-40 unique stations, 13 of which appear in all 6 events, 13 more in 5, and
-only 1 in as few as 2.
+SKS and the S that follows it. The dataset is about 24 MB: 423 files at
+40 unique stations, 15 of which appear in all 6 events, 11 more in 5, and
+only 2 in as few as 2.
 
 `_fetch_one_event` checks that each channel's fetched data actually spans
 the full requested window (a real FDSN data gap can otherwise return a

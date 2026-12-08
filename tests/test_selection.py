@@ -1,16 +1,17 @@
 """Unit tests for the pure (non-network) station-selection helpers."""
 
-from pysmo import MiniStation
+from pysmo import MiniSensor, MiniStation
+from pysmo.lib.identities import SensorIdentity, StationIdentity
 
-from fetch_events import _select_subset
+from fetch_events import _select_subset, _site
 
 
-def _station(name: str, lat: float) -> MiniStation:
-    return MiniStation(
-        name=name,
-        network="XX",
-        location="--",
-        channel="BHZ",
+def _station(name: str, lat: float) -> MiniSensor:
+    identity = StationIdentity(network_code="XX", station_code=name)
+    station = MiniStation(identity=identity, latitude=lat, longitude=0.0)
+    return MiniSensor(
+        identity=SensorIdentity(station=identity),
+        station=station,
         latitude=lat,
         longitude=0.0,
     )
@@ -19,7 +20,7 @@ def _station(name: str, lat: float) -> MiniStation:
 def test_select_subset_returns_all_when_pool_not_larger_than_count() -> None:
     stations = [_station(f"S{i}", float(i)) for i in range(5)]
     result = _select_subset(stations, 10)
-    assert sorted(s.name for s in result) == sorted(s.name for s in stations)
+    assert sorted(map(_site, result)) == sorted(map(_site, stations))
 
 
 def test_select_subset_spreads_across_full_latitude_range() -> None:
@@ -40,6 +41,6 @@ def test_select_subset_spreads_across_full_latitude_range() -> None:
 
 def test_select_subset_is_deterministic() -> None:
     stations = [_station(f"S{i}", float(i)) for i in range(37)]
-    first = [s.name for s in _select_subset(stations, 15)]
-    second = [s.name for s in _select_subset(stations, 15)]
+    first = [_site(s) for s in _select_subset(stations, 15)]
+    second = [_site(s) for s in _select_subset(stations, 15)]
     assert first == second

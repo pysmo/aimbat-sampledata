@@ -27,10 +27,11 @@ import numpy as np
 import pandas as pd
 from attrs import evolve
 
-from pysmo import Event, MiniEvent, MiniStation, Station
+from pysmo import Event, Location, MiniEvent, MiniSensor, MiniStation
 from pysmo.classes import SAC, StationXML
 from pysmo.exceptions import MissingValueError
 from pysmo.functions import detrend, resample, taper
+from pysmo.lib.identities import ChannelIdentity, SensorIdentity, StationIdentity
 from pysmo.lib.io import (
     DEFAULT_REQUEST_RETRIES,
     DEFAULT_RETRY_DELAY_SECONDS,
@@ -150,7 +151,7 @@ EVENTS = [
 
 
 def rotated_channels(
-    spec: EventSpec, event: Event, station: Station, sacs: dict[str, SAC]
+    spec: EventSpec, event: Event, station: Location, sacs: dict[str, SAC]
 ) -> tuple[dict[str, SAC], float | None]:
     """The SAC of each of the event's output channels, and the incidence angle used.
 
@@ -191,7 +192,7 @@ def rotated_channels(
         seismogram, orientation = rotated[channel]
         sac = copy.deepcopy(sacs["BHZ"])
         sac.seismogram.data = seismogram.data
-        sac.station.channel = channel
+        sac.channel = evolve(sac.channel, channel_code=channel)
         sac.orientation.azimuth = orientation.azimuth
         sac.orientation.dip = orientation.dip
         out[channel] = sac
@@ -220,14 +221,14 @@ def _fetch_event(eventid: str) -> MiniEvent:
 _IDEP_BY_UNITS = {"m": "disp", "m/s": "vel", "m/s**2": "acc"}
 
 
-def _deconvolve(sac: SAC, station: MiniStation) -> tuple[str, StationXML]:
+def _deconvolve(sac: SAC, channel: ChannelIdentity) -> tuple[str, StationXML]:
     """Remove the instrument response from `sac.seismogram`, in place.
 
     Returns the SAC `idep` value matching `response.input_units`, for the
     caller to set, and the channel epoch, which carries the orientation.
     """
     seismogram = sac.seismogram
-    xml = fetch_stationxml(station=station)
+    xml = fetch_stationxml(channel=channel)
     epoch = StationXML.from_bytes(xml, time=seismogram.begin_time)
     response = epoch.response
 
@@ -256,8 +257,13 @@ def _set_orientation(sac: SAC, epoch: StationXML) -> None:
     sac.orientation.dip = dip_deg
 
 
-def _discover_stations(origin_time: pd.Timestamp) -> list[MiniStation]:
-    """Discover unique AK/AV/TA BHZ stations operating at `origin_time`."""
+def _site(sensor: MiniSensor) -> str:
+    """`NET.STA` label of the sensor's station."""
+    return str(sensor.identity.station)
+
+
+def _discover_stations(origin_time: pd.Timestamp) -> list[MiniSensor]:
+    """Discover unique AK/AV/TA BHZ sensors operating at `origin_time`, one per station."""
     window_start = (origin_time - pd.Timedelta(days=1)).floor("s")
     window_end = (origin_time + pd.Timedelta(days=1)).floor("s")
     text = http_get(
@@ -278,28 +284,27 @@ def _discover_stations(origin_time: pd.Timestamp) -> list[MiniStation]:
     ).decode("ascii")
 
     # One row per operational epoch; dedupe to the first per station.
-    seen: dict[str, MiniStation] = {}
+    seen: dict[str, MiniSensor] = {}
     for line in text.splitlines()[1:]:
-        net, sta, loc, cha, lat, lon = line.split("|")[:6]
-        key = f"{net}.{sta}"
-        if key in seen:
+        net, sta, loc, _, lat, lon = line.split("|")[:6]
+        identity = StationIdentity(network_code=net, station_code=sta)
+        if str(identity) in seen:
             continue
-        # dataselect rejects a blank location (HTTP 422); FDSN's "--" works.
-        loc = loc.strip() or "--"
-        seen[key] = MiniStation(
-            name=sta,
-            network=net,
-            location=loc,
-            channel=cha,
-            latitude=float(lat),
-            longitude=float(lon),
+        station = MiniStation(
+            identity=identity, latitude=float(lat), longitude=float(lon)
+        )
+        seen[str(identity)] = MiniSensor(
+            identity=SensorIdentity(station=identity, location_code=loc),
+            station=station,
+            latitude=station.latitude,
+            longitude=station.longitude,
         )
     return list(seen.values())
 
 
-def _select_subset(stations: list[MiniStation], count: int) -> list[MiniStation]:
+def _select_subset(stations: list[MiniSensor], count: int) -> list[MiniSensor]:
     """Deterministically pick `count` stations spread across the array by latitude."""
-    ordered = sorted(stations, key=lambda s: (s.latitude, s.network, s.name))
+    ordered = sorted(stations, key=lambda s: (s.latitude, _site(s)))
     if count >= len(ordered):
         return ordered
     # linspace, not a floor-divided stride: a stride degrades to 1 (no
@@ -311,7 +316,7 @@ def _select_subset(stations: list[MiniStation], count: int) -> list[MiniStation]
 
 def _select_common_stations(
     events: list[MiniEvent], count: int = STATIONS_PER_EVENT
-) -> list[MiniStation]:
+) -> list[MiniSensor]:
     """Pick one station set shared by every given event, not one per event.
 
     Selecting independently per event (each against its own differently
@@ -321,10 +326,7 @@ def _select_common_stations(
     test dataset (ICCS/MCCC exercise the same station across events), so
     intersect first and spread by latitude once.
     """
-    pools = [
-        {f"{s.network}.{s.name}": s for s in _discover_stations(event.time)}
-        for event in events
-    ]
+    pools = [{_site(s): s for s in _discover_stations(event.time)} for event in events]
     common_keys = set.intersection(*(set(pool) for pool in pools))
     candidates = [
         station
@@ -335,16 +337,16 @@ def _select_common_stations(
     return _select_subset(candidates, count)
 
 
-def _pinned_stations(events: list[MiniEvent]) -> list[MiniStation]:
+def _pinned_stations(events: list[MiniEvent]) -> list[MiniSensor]:
     """Look up the `PINNED_SITES` among the stations operating at the events.
 
     Raises:
         RuntimeError: If a pinned site is not listed at any of the events.
     """
-    pool: dict[str, MiniStation] = {}
+    pool: dict[str, MiniSensor] = {}
     for event in events:
-        for station in _discover_stations(event.time):
-            pool.setdefault(f"{station.network}.{station.name}", station)
+        for sensor in _discover_stations(event.time):
+            pool.setdefault(_site(sensor), sensor)
     missing = [site for site in PINNED_SITES if site not in pool]
     if missing:
         raise RuntimeError(f"pinned sites not listed: {', '.join(missing)}")
@@ -352,7 +354,7 @@ def _pinned_stations(events: list[MiniEvent]) -> list[MiniStation]:
 
 
 def predicted_arrivals(
-    spec: EventSpec, event: Event, station: Station
+    spec: EventSpec, event: Event, station: Location
 ) -> dict[str, pd.Timestamp]:
     """Predicted arrival time of each of the event's phases at a station."""
     travel = arrival_times(
@@ -373,7 +375,7 @@ def set_picks(
 
 
 def _fetch_channel(
-    station: MiniStation, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> tuple[SAC, str]:
     """Fetch one channel, remove its response and resample it to `DELTA`.
 
@@ -382,7 +384,7 @@ def _fetch_channel(
     Raises:
         RuntimeError: If the data are incomplete.
     """
-    sac = SAC.fetch(station=station, starttime=starttime, endtime=endtime)
+    sac = SAC.fetch(channel=channel, starttime=starttime, endtime=endtime)
     # dataselect can return a short prefix instead of erroring outright
     # when the station has a data gap partway through the window.
     if sac.seismogram.end_time < endtime - pd.Timedelta(seconds=1):
@@ -390,7 +392,7 @@ def _fetch_channel(
             f"incomplete data: got {sac.seismogram.begin_time} to "
             f"{sac.seismogram.end_time}, requested up to {endtime}"
         )
-    idep, epoch = _deconvolve(sac, station)
+    idep, epoch = _deconvolve(sac, channel)
     lowpass(sac.seismogram, RESAMPLE_LOWPASS_HZ, corners=4, zerophase=True)
     resample(sac.seismogram, DELTA)
     _set_orientation(sac, epoch)
@@ -398,7 +400,7 @@ def _fetch_channel(
 
 
 def _fetch_one_event(
-    spec: EventSpec, event: MiniEvent, stations: list[MiniStation]
+    spec: EventSpec, event: MiniEvent, stations: list[MiniSensor]
 ) -> None:
     event_dir = OUTPUT_DIR / (
         f"Event_{event.time:%Y.%m.%d.%H.%M.%S}.{event.time.microsecond // 1000:03d}"
@@ -418,7 +420,9 @@ def _fetch_one_event(
                 (
                     channel,
                     *_fetch_channel(
-                        evolve(station, channel=channel), starttime, endtime
+                        ChannelIdentity(sensor=station.identity, channel_code=channel),
+                        starttime,
+                        endtime,
                     ),
                 )
                 for channel in spec.channels
@@ -428,10 +432,12 @@ def _fetch_one_event(
                 spec, event, station, {channel: sac for channel, sac, _ in fetched}
             )
         except Exception as exc:  # noqa: BLE001 - skip and log, don't abort the run
-            print(f"skip {station.network}.{station.name}: {exc}")
+            print(f"skip {_site(station)}: {exc}")
             continue
 
-        loc = station.location.strip()
+        net = station.identity.station.network_code
+        sta = station.identity.station.station_code
+        loc = station.identity.location_code or "--"
         for channel, sac in outputs.items():
             sac.native.idep = idep
             sac.event.latitude = event.latitude
@@ -442,14 +448,14 @@ def _fetch_one_event(
 
             set_picks(sac, arrivals, spec.phases)
 
-            filename = f"{station.network}.{station.name}.{loc}.{channel}"
+            filename = f"{net}.{sta}.{loc}.{channel}"
             # v7 for double-precision o/t0 (float32 visibly truncates the picks).
             sac.write(event_dir / filename, nvhdr=7)
 
             manifest_rows.append(
                 {
-                    "network": station.network,
-                    "station": station.name,
+                    "network": net,
+                    "station": sta,
                     "location": loc,
                     "channel": channel,
                     "latitude": station.latitude,
